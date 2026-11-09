@@ -1,0 +1,92 @@
+"""SQLite kalıcılık katmanı."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import sqlite3
+from typing import Iterator
+
+
+class Database:
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        con = sqlite3.connect(self.path, timeout=15)
+        con.row_factory = sqlite3.Row
+        try:
+            con.execute("PRAGMA foreign_keys=ON")
+            yield con
+            con.commit()
+        finally:
+            con.close()
+
+    def initialize(self) -> None:
+        with self._connect() as con:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.executescript("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    chat_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+                    PRIMARY KEY(chat_id,key));
+                CREATE TABLE IF NOT EXISTS warnings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL, moderator_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_warnings_chat_user ON warnings(chat_id,user_id);
+                CREATE TABLE IF NOT EXISTS stats (
+                    chat_id INTEGER PRIMARY KEY, messages INTEGER NOT NULL DEFAULT 0,
+                    joins INTEGER NOT NULL DEFAULT 0, leaves INTEGER NOT NULL DEFAULT 0);
+            """)
+
+    def get_setting(self, chat_id: int, key: str, default: str = "") -> str:
+        with self._connect() as con:
+            row = con.execute("SELECT value FROM settings WHERE chat_id=? AND key=?", (chat_id, key)).fetchone()
+            return str(row["value"]) if row else default
+
+    def set_setting(self, chat_id: int, key: str, value: str) -> None:
+        with self._connect() as con:
+            con.execute("INSERT INTO settings(chat_id,key,value) VALUES(?,?,?) "
+                        "ON CONFLICT(chat_id,key) DO UPDATE SET value=excluded.value", (chat_id, key, value))
+
+    def add_warning(self, chat_id: int, user_id: int, moderator_id: int, reason: str) -> int:
+        with self._connect() as con:
+            con.execute("INSERT INTO warnings(chat_id,user_id,moderator_id,reason,created_at) VALUES(?,?,?,?,?)",
+                        (chat_id, user_id, moderator_id, reason,
+                         datetime.now(timezone.utc).isoformat(timespec="seconds")))
+            return int(con.execute("SELECT COUNT(*) FROM warnings WHERE chat_id=? AND user_id=?",
+                                   (chat_id, user_id)).fetchone()[0])
+
+    def warning_count(self, chat_id: int, user_id: int) -> int:
+        with self._connect() as con:
+            return int(con.execute("SELECT COUNT(*) FROM warnings WHERE chat_id=? AND user_id=?",
+                                   (chat_id, user_id)).fetchone()[0])
+
+    def list_warnings(self, chat_id: int, user_id: int) -> list[sqlite3.Row]:
+        with self._connect() as con:
+            return list(con.execute("SELECT reason,created_at FROM warnings WHERE chat_id=? AND user_id=? "
+                                    "ORDER BY id DESC LIMIT 20", (chat_id, user_id)).fetchall())
+
+    def remove_latest_warning(self, chat_id: int, user_id: int) -> bool:
+        with self._connect() as con:
+            row = con.execute("SELECT id FROM warnings WHERE chat_id=? AND user_id=? ORDER BY id DESC LIMIT 1",
+                              (chat_id, user_id)).fetchone()
+            if row is None:
+                return False
+            con.execute("DELETE FROM warnings WHERE id=?", (row["id"],))
+            return True
+
+    def clear_warnings(self, chat_id: int, user_id: int) -> None:
+        with self._connect() as con:
+            con.execute("DELETE FROM warnings WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+
+    def increment_stat(self, chat_id: int, field: str, amount: int = 1) -> None:
+        if field not in {"messages", "joins", "leaves"}:
+            raise ValueError("Geçersiz istatistik alanı")
+        with self._connect() as con:
+            con.execute("INSERT INTO stats(chat_id,messages,joins,leaves) VALUES(?,0,0,0) "
+                        f"ON CONFLICT(chat_id) DO UPDATE SET {field}={field}+?", (chat_id, amount))
+
+    def get_stats(self, chat_id: int) -> dict[str, int]:
+        with self._connect() as con:
+            row = con.execute("SELECT messages,joins,leaves FROM stats WHERE chat_id=?", (chat_id,)).fetchone()
+            return ({key: int(row[key]) for key in ("messages", "joins", "leaves")} if row else
+                    {"messages": 0, "joins": 0, "leaves": 0})
