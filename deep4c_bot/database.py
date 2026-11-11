@@ -3,6 +3,11 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import sqlite3
 from typing import Iterator
+import unicodedata
+
+
+def normalize_trigger(trigger: str) -> str:
+    return unicodedata.normalize("NFKC", trigger).casefold().strip()
 
 
 class Database:
@@ -64,12 +69,14 @@ class Database:
                                     (chat_id,)).fetchall())
 
     def set_greeting_trigger(self, chat_id: int, trigger: str, response: str) -> None:
+        trigger = normalize_trigger(trigger)
         with self._connect() as con:
             con.execute("INSERT INTO greeting_triggers(chat_id,trigger,response) VALUES(?,?,?) "
                         "ON CONFLICT(chat_id,trigger) DO UPDATE SET response=excluded.response",
                         (chat_id, trigger, response))
 
     def remove_greeting_trigger(self, chat_id: int, trigger: str) -> bool:
+        trigger = normalize_trigger(trigger)
         with self._connect() as con:
             cur = con.execute("DELETE FROM greeting_triggers WHERE chat_id=? AND trigger=?", (chat_id, trigger))
             return cur.rowcount > 0
@@ -106,7 +113,10 @@ class Database:
 
     def known_chats(self) -> list[int]:
         with self._connect() as con:
-            rows = con.execute("SELECT chat_id FROM settings UNION SELECT chat_id FROM stats ORDER BY chat_id").fetchall()
+            rows = con.execute("SELECT chat_id FROM settings UNION SELECT chat_id FROM stats "
+                               "UNION SELECT chat_id FROM greeting_triggers UNION SELECT chat_id FROM media_allowlist "
+                               "UNION SELECT chat_id FROM moderation_events UNION SELECT chat_id FROM warnings "
+                               "ORDER BY chat_id").fetchall()
             return [int(row[0]) for row in rows]
 
     def add_warning(self, chat_id: int, user_id: int, moderator_id: int, reason: str) -> int:

@@ -62,13 +62,15 @@ def main() -> None:
     application.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER, handlers.track_left_members))
     application.add_handler(CallbackQueryHandler(handlers.verification_callback, pattern=r"^verify:"))
     application.add_handler(CallbackQueryHandler(panel.panel_callback, pattern=r"^p:"))
-    media_filter = filters.PHOTO | filters.VIDEO | filters.ANIMATION | filters.Document.ALL | filters.VOICE | filters.AUDIO | filters.VIDEO_NOTE | filters.Sticker.ALL
+    media_filter = filters.PHOTO | filters.VIDEO | filters.ANIMATION | filters.Document.ALL
     application.add_handler(MessageHandler(filters.ChatType.GROUPS & media_filter, media_guard.inspect_media), group=0)
     protected_content = filters.TEXT | filters.PHOTO | filters.VIDEO | filters.ANIMATION | filters.Document.ALL
     application.add_handler(MessageHandler(filters.ChatType.GROUPS & protected_content & ~filters.COMMAND,
                                            handlers.protect_message), group=1)
     application.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,
-                                           greetings.greeting_input), group=2)
+                                           panel.panel_input), group=2)
+    application.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,
+                                           panel.panel_input), group=2)
     application.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,
                                            greetings.greeting_message), group=3)
     application.add_error_handler(handlers.error_handler)
