@@ -1,4 +1,4 @@
-"""SQLite kalıcılık katmanı."""
+"""SQLite persistence layer."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import sqlite3
@@ -35,6 +35,17 @@ class Database:
                 CREATE TABLE IF NOT EXISTS stats (
                     chat_id INTEGER PRIMARY KEY, messages INTEGER NOT NULL DEFAULT 0,
                     joins INTEGER NOT NULL DEFAULT 0, leaves INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS greeting_triggers (
+                    chat_id INTEGER NOT NULL, trigger TEXT NOT NULL, response TEXT NOT NULL,
+                    PRIMARY KEY(chat_id, trigger));
+                CREATE TABLE IF NOT EXISTS media_allowlist (
+                    chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+                    PRIMARY KEY(chat_id, user_id));
+                CREATE TABLE IF NOT EXISTS moderation_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
+                    action TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_moderation_chat ON moderation_events(chat_id);
             """)
 
     def get_setting(self, chat_id: int, key: str, default: str = "") -> str:
@@ -46,6 +57,57 @@ class Database:
         with self._connect() as con:
             con.execute("INSERT INTO settings(chat_id,key,value) VALUES(?,?,?) "
                         "ON CONFLICT(chat_id,key) DO UPDATE SET value=excluded.value", (chat_id, key, value))
+
+    def greeting_triggers(self, chat_id: int) -> list[sqlite3.Row]:
+        with self._connect() as con:
+            return list(con.execute("SELECT trigger,response FROM greeting_triggers WHERE chat_id=? ORDER BY trigger",
+                                    (chat_id,)).fetchall())
+
+    def set_greeting_trigger(self, chat_id: int, trigger: str, response: str) -> None:
+        with self._connect() as con:
+            con.execute("INSERT INTO greeting_triggers(chat_id,trigger,response) VALUES(?,?,?) "
+                        "ON CONFLICT(chat_id,trigger) DO UPDATE SET response=excluded.response",
+                        (chat_id, trigger, response))
+
+    def remove_greeting_trigger(self, chat_id: int, trigger: str) -> bool:
+        with self._connect() as con:
+            cur = con.execute("DELETE FROM greeting_triggers WHERE chat_id=? AND trigger=?", (chat_id, trigger))
+            return cur.rowcount > 0
+
+    def allow_media_user(self, chat_id: int, user_id: int, allowed: bool = True) -> None:
+        with self._connect() as con:
+            if allowed:
+                con.execute("INSERT OR IGNORE INTO media_allowlist(chat_id,user_id) VALUES(?,?)", (chat_id, user_id))
+            else:
+                con.execute("DELETE FROM media_allowlist WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+
+    def is_media_user_allowed(self, chat_id: int, user_id: int) -> bool:
+        with self._connect() as con:
+            return con.execute("SELECT 1 FROM media_allowlist WHERE chat_id=? AND user_id=?",
+                               (chat_id, user_id)).fetchone() is not None
+
+    def media_allowlist(self, chat_id: int) -> list[int]:
+        with self._connect() as con:
+            return [int(row[0]) for row in con.execute("SELECT user_id FROM media_allowlist WHERE chat_id=? ORDER BY user_id",
+                                                        (chat_id,)).fetchall()]
+
+    def log_moderation_event(self, chat_id: int, user_id: int, message_id: int,
+                             action: str, reason: str) -> None:
+        with self._connect() as con:
+            con.execute("INSERT INTO moderation_events(chat_id,user_id,message_id,action,reason,created_at) "
+                        "VALUES(?,?,?,?,?,?)", (chat_id, user_id, message_id, action, reason,
+                        datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+    def moderation_event_count(self, chat_id: int | None = None) -> int:
+        with self._connect() as con:
+            if chat_id is None:
+                return int(con.execute("SELECT COUNT(*) FROM moderation_events").fetchone()[0])
+            return int(con.execute("SELECT COUNT(*) FROM moderation_events WHERE chat_id=?", (chat_id,)).fetchone()[0])
+
+    def known_chats(self) -> list[int]:
+        with self._connect() as con:
+            rows = con.execute("SELECT chat_id FROM settings UNION SELECT chat_id FROM stats ORDER BY chat_id").fetchall()
+            return [int(row[0]) for row in rows]
 
     def add_warning(self, chat_id: int, user_id: int, moderator_id: int, reason: str) -> int:
         with self._connect() as con:

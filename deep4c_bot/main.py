@@ -1,4 +1,4 @@
-"""Bot giriş noktası ve Telegram handler kayıtları."""
+"""Bot entry point and Telegram handler registration."""
 import logging
 from logging.handlers import RotatingFileHandler
 
@@ -7,7 +7,8 @@ from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, Mes
 
 from .config import load_config
 from .database import Database
-from . import handlers, moderation
+from .media_moderation import HttpMediaClassifier
+from . import handlers, moderation, panel, greetings, media_guard
 
 COMMANDS = {
     "start": handlers.start, "help": handlers.help_command,
@@ -20,12 +21,14 @@ COMMANDS = {
     "setrules": moderation.set_rules, "setwarnlimit": moderation.set_warn_limit,
     "id": handlers.id_command, "info": handlers.info, "rules": handlers.rules,
     "kurallar": handlers.rules, "ping": handlers.ping, "istatistik": handlers.statistics,
+    "panel": panel.admin_panel, "ownerpanel": panel.owner_panel,
 }
 
 
 async def post_init(application: Application) -> None:
     await application.bot.set_my_commands([BotCommand(name, description) for name, description in [
         ("start", "Botu başlat"), ("help", "Komutları ve kullanımı göster"),
+        ("panel", "Butonlu grup yönetim paneli"), ("ownerpanel", "Bot sahibi paneli"),
         ("ban", "Kullanıcıyı gruptan yasakla"), ("unban", "Kullanıcının yasağını kaldır"),
         ("kick", "Kullanıcıyı gruptan çıkar"), ("mute", "Kullanıcıyı sustur"),
         ("unmute", "Kullanıcının susturmasını kaldır"), ("warn", "Kullanıcıya uyarı ver"),
@@ -47,14 +50,27 @@ def main() -> None:
     database.initialize()
     application = Application.builder().token(config.token).post_init(post_init).build()
     application.bot_data["database"] = database
+    application.bot_data["owner_id"] = config.owner_id
+    classifier = HttpMediaClassifier(config.moderation_api_url, config.moderation_api_key) \
+        if config.moderation_api_url and config.moderation_api_key else None
+    application.bot_data["media_classifier"] = classifier
+    for chat_id in database.known_chats():
+        database.set_setting(chat_id, "adult_media_provider_configured", "on" if classifier else "off")
     for command, callback in COMMANDS.items():
         application.add_handler(CommandHandler(command, callback))
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, handlers.welcome_new_members))
     application.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER, handlers.track_left_members))
     application.add_handler(CallbackQueryHandler(handlers.verification_callback, pattern=r"^verify:"))
+    application.add_handler(CallbackQueryHandler(panel.panel_callback, pattern=r"^p:"))
+    media_filter = filters.PHOTO | filters.VIDEO | filters.ANIMATION | filters.Document.ALL | filters.VOICE | filters.AUDIO | filters.VIDEO_NOTE | filters.Sticker.ALL
+    application.add_handler(MessageHandler(filters.ChatType.GROUPS & media_filter, media_guard.inspect_media), group=0)
     protected_content = filters.TEXT | filters.PHOTO | filters.VIDEO | filters.ANIMATION | filters.Document.ALL
     application.add_handler(MessageHandler(filters.ChatType.GROUPS & protected_content & ~filters.COMMAND,
                                            handlers.protect_message), group=1)
+    application.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,
+                                           greetings.greeting_input), group=2)
+    application.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,
+                                           greetings.greeting_message), group=3)
     application.add_error_handler(handlers.error_handler)
     logging.getLogger(__name__).info("deep4c BOT başlatılıyor")
     application.run_polling(allowed_updates=None, drop_pending_updates=False)
