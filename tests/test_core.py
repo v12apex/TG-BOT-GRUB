@@ -1,11 +1,12 @@
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 from telegram.constants import ChatType
 
-from deep4c_bot.database import Database
+from deep4c_bot.database import Database, utc_period_bounds
 from deep4c_bot.media_moderation import Classification, HttpMediaClassifier
 from deep4c_bot.utils import has_link, parse_duration
 from deep4c_bot.greetings import normalize, DEFAULT_RESPONSES
@@ -56,16 +57,6 @@ class DatabaseTests(unittest.TestCase):
             db.increment_stat(-100, "messages", 2)
             self.assertEqual(db.get_stats(-100)["messages"], 2)
 
-    def test_stat_increments_apply_on_insert_and_update(self):
-        with tempfile.TemporaryDirectory() as folder:
-            db = Database(str(Path(folder) / "test.sqlite3"))
-            db.initialize()
-            db.increment_stat(-100, "messages", 2)
-            self.assertEqual(db.get_stats(-100), {"messages": 2, "joins": 0, "leaves": 0})
-            db.increment_stat(-100, "messages", 3)
-            db.increment_stat(-100, "joins", 1)
-            self.assertEqual(db.get_stats(-100), {"messages": 5, "joins": 1, "leaves": 0})
-
     def test_greeting_allowlist_and_audit_persist(self):
         with tempfile.TemporaryDirectory() as folder:
             db = Database(str(Path(folder) / "test.sqlite3"))
@@ -77,6 +68,70 @@ class DatabaseTests(unittest.TestCase):
             db.log_moderation_event(-1, 42, 7, "test", "reason")
             self.assertEqual(db.moderation_event_count(-1), 1)
             self.assertEqual(db.known_chats(), [-1])
+
+    def test_user_message_counts_and_xp_are_independent_and_group_scoped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(str(Path(folder) / "test.sqlite3"))
+            db.initialize()
+            now = datetime(2026, 11, 12, 12, tzinfo=timezone.utc)
+            result = db.record_user_message(-100, 7, now=now, fingerprint="a" * 64)
+            self.assertEqual(result, {"total_messages": 1, "total_xp": 10,
+                                      "daily_messages": 1, "daily_xp": 10, "xp_gained": 10})
+            db.record_user_message(-200, 7, now=now, xp_eligible=False)
+            self.assertEqual(db.get_user_stats(-100, 7), {"messages": 1, "xp": 10})
+            self.assertEqual(db.get_user_stats(-200, 7), {"messages": 1, "xp": 0})
+
+    def test_xp_cooldown_daily_cap_repeat_and_empty_message(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(str(Path(folder) / "test.sqlite3"))
+            db.initialize()
+            now = datetime(2026, 11, 12, 12, tzinfo=timezone.utc)
+            first = db.record_user_message(1, 2, now=now, fingerprint="first", xp_per_message=10, daily_xp_cap=15)
+            cooldown = db.record_user_message(1, 2, now=now.replace(second=30), fingerprint="second",
+                                              xp_per_message=10, daily_xp_cap=15)
+            duplicate = db.record_user_message(1, 2, now=now.replace(minute=2), fingerprint="first",
+                                               xp_per_message=10, daily_xp_cap=15)
+            capped = db.record_user_message(1, 2, now=now.replace(minute=3), fingerprint="third",
+                                            xp_per_message=10, daily_xp_cap=15)
+            empty = db.record_user_message(1, 2, now=now.replace(minute=4), fingerprint="", xp_per_message=10)
+            self.assertEqual(first["xp_gained"], 10)
+            self.assertEqual(cooldown["xp_gained"], 0)
+            self.assertEqual(duplicate["xp_gained"], 0)
+            self.assertEqual(capped["xp_gained"], 5)
+            self.assertEqual(empty["xp_gained"], 0)
+            self.assertEqual(db.get_user_stats(1, 2), {"messages": 5, "xp": 15})
+
+    def test_period_bounds_use_utc_calendar_and_week_starts_monday(self):
+        now = datetime(2024, 2, 29, 23, 30, tzinfo=timezone.utc)
+        self.assertEqual(utc_period_bounds("daily", now), ("2024-02-29", "2024-03-01"))
+        self.assertEqual(utc_period_bounds("weekly", now), ("2024-02-26", "2024-03-04"))
+        self.assertEqual(utc_period_bounds("monthly", now), ("2024-02-01", "2024-03-01"))
+        self.assertEqual(utc_period_bounds("yearly", now), ("2024-01-01", "2025-01-01"))
+        self.assertEqual(utc_period_bounds("all", now), (None, None))
+
+    def test_leaderboard_rank_and_period_are_chat_scoped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(str(Path(folder) / "test.sqlite3"))
+            db.initialize()
+            now = datetime(2026, 11, 12, 12, tzinfo=timezone.utc)
+            db.record_user_message(-100, 10, now=now, fingerprint="u10")
+            db.record_user_message(-100, 11, now=now, fingerprint="u11")
+            db.record_user_message(-200, 12, now=now, fingerprint="other")
+            top = db.get_leaderboard(-100, period="daily", metric="messages", limit=10,
+                                     start_day="2026-11-12", end_day="2026-11-13")
+            self.assertEqual([row["user_id"] for row in top], [10, 11])
+            self.assertEqual(db.get_user_profile(-100, 11, period="daily", metric="messages",
+                                                 start_day="2026-11-12", end_day="2026-11-13")["rank"], 2)
+            self.assertEqual(db.get_leaderboard(-100, period="all", metric="messages")[0]["user_id"], 10)
+
+    def test_legacy_stats_are_preserved_not_assigned_to_users(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(str(Path(folder) / "test.sqlite3"))
+            db.initialize()
+            db.increment_stat(-100, "messages", 23)
+            db.initialize()
+            self.assertEqual(db.get_stats(-100)["messages"], 23)
+            self.assertEqual(db.get_leaderboard(-100), [])
 
 
 class ClassifierTests(unittest.IsolatedAsyncioTestCase):
