@@ -153,9 +153,13 @@ class Database:
     def increment_stat(self, chat_id: int, field: str, amount: int = 1) -> None:
         if field not in {"messages", "joins", "leaves"}:
             raise ValueError("Geçersiz istatistik alanı")
+        # Seed the inserted row with the requested increment too: the previous
+        # SQL inserted zeros on a new chat, so its first increment was lost.
+        values = {name: amount if name == field else 0 for name in ("messages", "joins", "leaves")}
         with self._connect() as con:
-            con.execute("INSERT INTO stats(chat_id,messages,joins,leaves) VALUES(?,0,0,0) "
-                        f"ON CONFLICT(chat_id) DO UPDATE SET {field}={field}+?", (chat_id, amount))
+            con.execute("INSERT INTO stats(chat_id,messages,joins,leaves) VALUES(?,?,?,?) "
+                        f"ON CONFLICT(chat_id) DO UPDATE SET {field}={field}+excluded.{field}",
+                        (chat_id, values["messages"], values["joins"], values["leaves"]))
 
     def get_stats(self, chat_id: int) -> dict[str, int]:
         with self._connect() as con:

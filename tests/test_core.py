@@ -56,6 +56,16 @@ class DatabaseTests(unittest.TestCase):
             db.increment_stat(-100, "messages", 2)
             self.assertEqual(db.get_stats(-100)["messages"], 2)
 
+    def test_stat_increments_apply_on_insert_and_update(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(str(Path(folder) / "test.sqlite3"))
+            db.initialize()
+            db.increment_stat(-100, "messages", 2)
+            self.assertEqual(db.get_stats(-100), {"messages": 2, "joins": 0, "leaves": 0})
+            db.increment_stat(-100, "messages", 3)
+            db.increment_stat(-100, "joins", 1)
+            self.assertEqual(db.get_stats(-100), {"messages": 5, "joins": 1, "leaves": 0})
+
     def test_greeting_allowlist_and_audit_persist(self):
         with tempfile.TemporaryDirectory() as folder:
             db = Database(str(Path(folder) / "test.sqlite3"))
@@ -121,7 +131,6 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         database.set_setting.assert_called_with(-100, "adult_media_protection", "off")
 
     async def test_every_callback_action_has_dispatch(self):
-        # Labels in keyboards map to recognized actions or explicit fixed-duration info.
         expected = {"guard", "greet", "moderation", "toggle", "adult", "adulton", "adultoff",
                     "duration", "allowlist", "allow_add", "allow_remove", "gtoggle", "gadd", "gdel",
                     "settings", "settingtoggle", "welcome_text", "warn_limit", "stats", "home", "close"}
