@@ -148,6 +148,11 @@ async def protect_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     message, chat, user = update.effective_message, update.effective_chat, update.effective_user
     if not message or not user or user.is_bot or not group_chat(chat):
         return
+    has_content = bool(message.text or message.caption or message.photo or message.video or message.animation
+        or message.document or message.audio or message.voice or message.video_note
+        or message.sticker or message.contact or message.location or message.poll or message.dice)
+    if not has_content:
+        return
     database = db(context)
     database.increment_stat(chat.id, "messages")
 
@@ -197,12 +202,7 @@ async def protect_message(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             logger.exception("Koruma mesajı silinemedi; botun mesaj silme yetkisini kontrol edin")
         return
 
-    # Komutlar ayrı handler'da; yalnızca içerik taşıyan normal grup mesajları XP alır.
-    has_content = bool(message.text or message.caption or message.photo or message.video or message.animation
-        or message.document or message.audio or message.voice or message.video_note
-        or message.sticker or message.contact or message.location or message.poll or message.dice)
-    if not has_content:
-        return
+    # Komutlar ayrı handler'da; temiz içerikli mesajlar XP alır.
     try:
         award = database.award_xp(chat.id, user.id, random.randint(5, 15), user.username or "",
                                   display_name(user), time.time())
