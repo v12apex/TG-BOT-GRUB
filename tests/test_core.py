@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -97,6 +98,17 @@ class DatabaseTests(unittest.TestCase):
         next_award = self.db.award_xp(-100, 42, 10, "samet", "Samet", now)
         self.assertEqual(next_award["milestones"], [])
 
+    def test_concurrent_xp_awards_respect_atomic_cooldown(self):
+        def award(index):
+            return self.db.award_xp(-100, 42, 5 + index % 11, "samet", "Samet", 1000)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(award, range(12)))
+        accepted = [result for result in results if result is not None]
+        rejected = [result for result in results if result is None]
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(len(rejected), 11)
+        self.assertEqual(self.db.get_xp_profile(-100, 42)["total_xp"], accepted[0]["awarded"])
     def test_initialize_preserves_existing_tables_and_xp(self):
         self.db.set_setting(-100, "welcome_text", "Merhaba")
         self.db.award_xp(-100, 42, 10, "samet", "Samet", 1000)
