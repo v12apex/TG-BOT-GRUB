@@ -7,6 +7,7 @@ Türkçe, asenkron Python Telegram grup yönetim ve moderasyon botu. python-tele
 - Moderasyon: `/ban`, `/unban`, `/kick`, `/mute`, `/unmute`, `/warn`, `/unwarn`, `/warns`, `/purge`, `/pin`, `/unpin`, `/admin`.
 - Ayarlar: `/guard`, `/filterword`, `/setwelcome`, `/setrules`, `/setwarnlimit`.
 - Genel: `/start`, `/help`, `/id`, `/info`, `/rules`, `/kurallar`, `/ping`, `/istatistik`.
+- XP ve seviye: her uygun grup mesajına 5–15 XP; kullanıcı/grup başına 60 saniye bekleme; kalıcı toplam XP, seviye kilometre taşları ve grup içi ilk 10 sıralaması.
 - Hoş geldin mesajı, bot hesaplarını engelleme, yeni üyeler için düğmeli doğrulama.
 - Bağlantı, kelime/tekrar spamı ve flood koruması; SQLite kalıcılığı ve dönen günlük dosyası.
 
@@ -51,6 +52,16 @@ Türkçe, asenkron Python Telegram grup yönetim ve moderasyon botu. python-tele
 - `/setwelcome Merhaba {name}!` özel karşılama metni ayarlar. `/setrules Grup kuralları` ve `/setwarnlimit 3` ile kuralları/uyarı sınırını belirleyin.
 - Flood eşiği kaynakta sabittir: 8 saniyede 6 mesaj. Yönetici mesajları filtrelerden muaftır.
 
+## XP ve seviye sistemi
+
+- `/profil`: kendi XP, seviye ve sonraki seviyeye kalan XP bilgisini gösterir.
+- `/profil @kullanıcı`: bu grupta daha önce XP kaydı oluşmuş kullanıcıyı gösterir. Bir kullanıcının profili için kendi mesajına yanıt vererek de `/profil` kullanabilirsiniz.
+- `/top`: yalnızca komutun kullanıldığı grubun ilk 10 XP sıralamasını gösterir.
+- Her uygun, komut olmayan grup mesajı 5–15 rastgele XP kazandırır. Aynı kullanıcı aynı grupta 60 saniye içinde yeniden XP alamaz. Botlar, komutlar, boş mesajlar ve Telegram servis mesajları puan kazanmaz.
+- Seviye eşikleri kümülatiftir: 2. seviye 100 XP, 3. seviye 300 XP, 4. seviye 600 XP. Toplam XP hiçbir seviyede sıfırlanmaz.
+- 5, 10, 20, 30 ve 50. seviyelerde bir defalık tebrik mesajı gönderilir; otomatik yönetici yetkisi verilmez.
+- XP kayıtları grup ve kullanıcı ID'sine göre ayrı tutulur. SQLite verisi bot yeniden başlatıldığında korunur.
+
 ## Telegram izinleri ve sınırlar
 
 Botu yönetici yapın. Özelliğe bağlı olarak **Mesajları sil**, **Kullanıcıları yasakla**, **Üyeleri kısıtla** ve **Mesajları sabitle** izinlerini verin. Telegram izinleri eksikse eylem gerçekleşmez ve hata günlüğe kaydedilir. Telegram eski mesajların silinmesini (genellikle 48 saatten eski) kısıtlar. Doğrulama açıldığında üye 60 saniye susturulur; yalnızca kendisi düğmeye basınca açılır, süre dolarsa gruptan çıkarılır. Bu özellikler için botun kısıtlama/yasaklama yetkisi gerekir.
@@ -61,7 +72,7 @@ Botu yönetici yapın. Özelliğe bağlı olarak **Mesajları sil**, **Kullanıc
 python -m unittest discover -s tests -v
 ```
 
-Testler süre ayrıştırmayı, bağlantı algılamayı ve SQLite ayar/uyarı/istatistik işlemlerini kapsar. Gerçek Telegram işlemlerini ayrı bir test grubunda deneyin:
+Testler süre ayrıştırmayı, bağlantı algılamayı, SQLite ayar/uyarı/istatistik işlemlerini ve XP/level eşiklerini, cooldown'u, grup izolasyonunu, kullanıcı adı aramasını, sıralamayı, kalıcılığı ve kilometre taşlarını kapsar. Gerçek Telegram işlemlerini ayrı bir test grubunda deneyin:
 
 1. `/start`, `/help`, `/ping`, `/id`, `/info` yanıtlarını kontrol edin.
 2. Yönetici olmayan hesapla `/ban` deneyin; reddedilmesini doğrulayın. Yönetici olarak hedefe yanıtla `/warn sebep` verip `/warns` ve `/unwarn` deneyin.

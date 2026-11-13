@@ -20,6 +20,7 @@ COMMANDS = {
     "setrules": moderation.set_rules, "setwarnlimit": moderation.set_warn_limit,
     "id": handlers.id_command, "info": handlers.info, "rules": handlers.rules,
     "kurallar": handlers.rules, "ping": handlers.ping, "istatistik": handlers.statistics,
+    "profil": handlers.profile, "top": handlers.top,
 }
 
 
@@ -34,7 +35,8 @@ async def post_init(application: Application) -> None:
         ("admin", "Grup yöneticilerini göster"), ("id", "Kullanıcı ve sohbet ID'lerini göster"),
         ("info", "Kullanıcı bilgilerini göster"), ("rules", "Grup kurallarını göster"),
         ("kurallar", "Grup kurallarını göster"), ("ping", "Bot yanıt süresini ölç"),
-        ("istatistik", "Grup istatistiklerini göster")]])
+        ("istatistik", "Grup istatistiklerini göster"),
+        ("profil", "XP ve seviye profilini göster"), ("top", "Grup XP sıralamasını göster")]])
 
 
 def main() -> None:
@@ -52,8 +54,7 @@ def main() -> None:
     application.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, handlers.welcome_new_members))
     application.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER, handlers.track_left_members))
     application.add_handler(CallbackQueryHandler(handlers.verification_callback, pattern=r"^verify:"))
-    protected_content = filters.TEXT | filters.PHOTO | filters.VIDEO | filters.ANIMATION | filters.Document.ALL
-    application.add_handler(MessageHandler(filters.ChatType.GROUPS & protected_content & ~filters.COMMAND,
+    application.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.ALL & ~filters.COMMAND,
                                            handlers.protect_message), group=1)
     application.add_error_handler(handlers.error_handler)
     logging.getLogger(__name__).info("deep4c BOT başlatılıyor")
