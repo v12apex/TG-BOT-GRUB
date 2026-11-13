@@ -20,6 +20,7 @@ COMMANDS = {
     "setrules": moderation.set_rules, "setwarnlimit": moderation.set_warn_limit,
     "id": handlers.id_command, "info": handlers.info, "rules": handlers.rules,
     "kurallar": handlers.rules, "ping": handlers.ping, "istatistik": handlers.statistics,
+    "profil": handlers.profile, "top": handlers.top,
 }
 
 
@@ -34,7 +35,7 @@ async def post_init(application: Application) -> None:
         ("admin", "Grup yöneticilerini göster"), ("id", "Kullanıcı ve sohbet ID'lerini göster"),
         ("info", "Kullanıcı bilgilerini göster"), ("rules", "Grup kurallarını göster"),
         ("kurallar", "Grup kurallarını göster"), ("ping", "Bot yanıt süresini ölç"),
-        ("istatistik", "Grup istatistiklerini göster")]])
+        ("istatistik", "Grup istatistiklerini göster"),\n        ("profil", "XP ve seviye profilini göster"), ("top", "Grup XP sıralamasını göster")]])
 
 
 def main() -> None:
