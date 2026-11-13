@@ -114,8 +114,9 @@ class Database:
         if field not in {"messages", "joins", "leaves"}:
             raise ValueError("Geçersiz istatistik alanı")
         with self._connect() as con:
-            con.execute("INSERT INTO stats(chat_id,messages,joins,leaves) VALUES(?,0,0,0) "
-                        f"ON CONFLICT(chat_id) DO UPDATE SET {field}={field}+?", (chat_id, amount))
+            con.execute(f"INSERT INTO stats(chat_id,{field}) VALUES(?,?) "
+                        f"ON CONFLICT(chat_id) DO UPDATE SET {field}={field}+excluded.{field}",
+                        (chat_id, amount))
 
     def get_stats(self, chat_id: int) -> dict[str, int]:
         with self._connect() as con:
